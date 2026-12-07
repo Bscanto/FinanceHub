@@ -491,7 +491,7 @@ function MovementList({ rows, empty, noun }) {
   if (!rows.length) return <p className="paid-empty">{empty}</p>;
   return (
     <ul className="paid-list">
-      {rows.slice(0, 6).map((r) => (
+      {rows.map((r) => (
         <li key={`${r.type}-${r.id}`}>
           <span>
             {r.description}
@@ -511,14 +511,12 @@ function MovementList({ rows, empty, noun }) {
           <strong>{money(r.amount_cents)}</strong>
         </li>
       ))}
-      {rows.length > 6 && (
-        <li className="muted">
-          <small>
-            + {rows.length - 6} {noun}
-            {rows.length - 6 > 1 ? 's' : ''} neste mês
-          </small>
-        </li>
-      )}
+      <li className="muted">
+        <small>
+          {rows.length} {noun}
+          {rows.length > 1 ? 's' : ''} neste mês
+        </small>
+      </li>
     </ul>
   );
 }
