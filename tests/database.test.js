@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 let db;
 const userA = randomUUID(),
@@ -30,7 +30,10 @@ beforeAll(async () => {
     "create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;",
   );
   await db.query('insert into auth.users values ($1),($2)', [userA, userB]);
-  await db.exec(readFileSync('supabase/migrations/20261022222347_foundation.sql', 'utf8'));
+  for (const file of readdirSync('supabase/migrations')
+    .filter((f) => f.endsWith('.sql'))
+    .sort())
+    await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
   await asUser(userA);
   await command('initialize');
   let d = await snapshot();

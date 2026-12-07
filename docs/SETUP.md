@@ -23,7 +23,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ```
 
-3. Aplique `supabase/migrations/20261022222347_foundation.sql` no SQL Editor do projeto. Alternativamente, use a CLI, consultando `npx supabase link --help` e `npx supabase db push --help`, vincule o projeto correto e aplique a migração. A migração pressupõe um schema novo para o FinanceHub.
+3. Aplique, em ordem, `supabase/migrations/20261022222347_foundation.sql` e `supabase/migrations/20261022222348_purchase_edit_delete.sql` no SQL Editor do projeto. Alternativamente, use a CLI, consultando `npx supabase link --help` e `npx supabase db push --help`, vincule o projeto correto e aplique a migração. A migração pressupõe um schema novo para o FinanceHub.
 4. Mantenha somente `public` exposto na Data API; **não exponha o schema `private`**. A migração já configura grants e RLS.
 5. Em Authentication, habilite Email, confirmação de e-mail e recuperação de senha. Configure Site URL e Redirect URLs, incluindo:
    - `http://localhost:3000/auth/callback`

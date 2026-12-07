@@ -98,7 +98,7 @@ Acesse **http://localhost:3000**. Sem as variáveis do Supabase, o aplicativo ap
 - [Configuração local, Supabase e hospedagem](docs/SETUP.md)
 - [Arquitetura e regras financeiras](docs/ARCHITECTURE.md)
 - [Verificação e limites conhecidos](docs/VERIFICATION.md)
-- [Migração do banco de dados](supabase/migrations/20261022222347_foundation.sql)
+- [Migrações do banco de dados](supabase/migrations/)
 
 ## Desenvolvimento
 
