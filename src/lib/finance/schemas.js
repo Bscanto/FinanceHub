@@ -16,7 +16,7 @@ const date = z
     'Data inválida',
   );
 const amount = z.number().int().min(1, 'Valor deve ser positivo').max(MAX_CENTS);
-const zero = amount.min(0);
+const zero = z.number().int().min(0, 'Valor não pode ser negativo').max(MAX_CENTS);
 const signed = z.number().int().min(-MAX_CENTS).max(MAX_CENTS);
 const kind = z.enum(['income', 'expense']);
 const bps = z.number().int().min(0).max(30000);
