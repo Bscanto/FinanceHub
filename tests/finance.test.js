@@ -313,6 +313,44 @@ describe('Financiamentos na visão geral', () => {
     expect(stats.expense).toBe(10000);
     expect(stats.resultAfterFinancing).toBe(390000);
   });
+  it('desconto por antecipação reduz o caixa pago e os juros, sem mudar a amortização', () => {
+    const d = financed();
+    d.debts[0].balance_cents = 900000;
+    d.debts[0].due_date = '2026-11-10';
+    d.debt_payments = [
+      {
+        debt_id: 'car',
+        principal_cents: 100000,
+        interest_cents: 10000,
+        discount_cents: 4000,
+        paid_on: '2026-10-05',
+        account_id: 'a',
+      },
+    ];
+    expect(accountBalance(d, d.accounts[0], '2026-10-31')).toBe(100000 - 106000);
+    const stats = monthly(d, '2026-10');
+    expect(stats.expense).toBe(6000);
+    expect(stats.resultAfterFinancing).toBe(500000 - 6000 - 100000);
+    d.debt_payments[0].discount_cents = 15000;
+    const gain = monthly(d, '2026-10');
+    expect(gain.expense).toBe(0);
+    expect(gain.income).toBe(505000);
+    expect(gain.entries.find((e) => e.source === 'discount').amount_cents).toBe(5000);
+    expect(accountBalance(d, d.accounts[0], '2026-10-31')).toBe(100000 - 95000);
+  });
+  it('não aceita desconto maior que a parcela', () => {
+    const base = {
+      debt_id: crypto.randomUUID(),
+      account_id: crypto.randomUUID(),
+      principal_cents: 1000,
+      interest_cents: 100,
+      paid_on: '2026-10-05',
+      next_due_date: '2026-11-10',
+    };
+    expect(schemas.amortize.safeParse({ ...base, discount_cents: 1100 }).success).toBe(true);
+    expect(schemas.amortize.safeParse({ ...base, discount_cents: 1101 }).success).toBe(false);
+    expect(schemas.amortize.parse(base).discount_cents).toBe(0);
+  });
   it('limita a última parcela ao saldo com juros e exclui dívidas quitadas', () => {
     const d = financed();
     d.debts[0].balance_cents = 50000;

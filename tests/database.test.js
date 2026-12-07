@@ -242,6 +242,30 @@ describe('PostgreSQL: segurança e regras transacionais', () => {
     expect((await snapshot()).debts[0].balance_cents).toBe(90000);
     await command('reverse', 'debt_payments', {}, paid.id);
     expect((await snapshot()).debts[0].balance_cents).toBe(100000);
+    const early = await command('amortize', '', {
+      debt_id: debt.id,
+      account_id: account.id,
+      principal_cents: 10000,
+      interest_cents: 1000,
+      discount_cents: 800,
+      paid_on: '2026-02-20',
+      next_due_date: '2026-04-01',
+    });
+    expect(early.discount_cents).toBe(800);
+    expect((await snapshot()).debts[0].balance_cents).toBe(90000);
+    await expect(
+      command('amortize', '', {
+        debt_id: debt.id,
+        account_id: account.id,
+        principal_cents: 1000,
+        interest_cents: 0,
+        discount_cents: 1001,
+        paid_on: '2026-02-21',
+        next_due_date: '2026-05-01',
+      }),
+    ).rejects.toThrow();
+    await command('reverse', 'debt_payments', {}, early.id);
+    expect((await snapshot()).debts[0].balance_cents).toBe(100000);
   });
   it('não permite resgate ou estorno que deixe investimento negativo', async () => {
     const inv = await command('create', 'investments', {

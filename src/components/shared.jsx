@@ -222,7 +222,17 @@ export function PaymentHistory({ rows, type = 'payments' }) {
         {
           key: 'value',
           label: 'Valor',
-          render: (r) => money(r.amount_cents ?? r.principal_cents + r.interest_cents),
+          render: (r) =>
+            r.amount_cents != null ? (
+              money(r.amount_cents)
+            ) : r.discount_cents > 0 ? (
+              <span title={`Desconto de ${money(r.discount_cents)}`}>
+                {money(r.principal_cents + r.interest_cents - r.discount_cents)}
+                <small className="muted"> · desconto {money(r.discount_cents)}</small>
+              </span>
+            ) : (
+              money(r.principal_cents + r.interest_cents)
+            ),
         },
         {
           key: 'kind',

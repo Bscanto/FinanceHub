@@ -214,10 +214,11 @@ export const DEFINITIONS = {
       account(),
       f('principal_cents', 'Principal amortizado (R$)', 'money'),
       f('interest_cents', 'Juros pagos (R$)', 'money'),
+      f('discount_cents', 'Desconto por antecipação (R$)', 'money'),
       f('paid_on', 'Data do pagamento', 'date'),
       f('next_due_date', 'Próximo vencimento após o pagamento', 'date'),
     ],
-    defaults: { interest_cents: 0 },
+    defaults: { interest_cents: 0, discount_cents: 0 },
   },
   invest: {
     title: 'Movimentar investimento',

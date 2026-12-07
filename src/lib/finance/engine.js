@@ -64,7 +64,7 @@ export function cashEntries(data) {
     ...data.debt_payments.map((p) => ({
       account: p.account_id,
       date: p.paid_on,
-      value: -p.principal_cents - p.interest_cents,
+      value: -debtPaymentCash(p),
     })),
     ...data.investment_events
       .filter((e) => e.kind !== 'yield')
@@ -75,6 +75,9 @@ export function cashEntries(data) {
       })),
   ];
 }
+// Early-payment discount lowers the cash paid; the debt still drops by the full principal.
+export const debtPaymentCash = (p) =>
+  p.principal_cents + p.interest_cents - (p.discount_cents || 0);
 export function accountBalance(data, account, asOf = today()) {
   return (
     (account.opened_on <= asOf ? account.opening_cents : 0) +
@@ -144,17 +147,21 @@ export function recognizedEntries(data) {
           source: 'card',
         };
       }),
+    // Discount offsets the interest; any excess is a gain from paying early.
     ...data.debt_payments
-      .filter((p) => p.interest_cents > 0)
-      .map((p) => ({
-        ...p,
-        kind: 'expense',
-        amount_cents: p.interest_cents,
-        description: 'Juros da dívida',
-        date: p.paid_on,
-        source: 'interest',
-        fixed: false,
-      })),
+      .filter((p) => p.interest_cents !== (p.discount_cents || 0))
+      .map((p) => {
+        const net = p.interest_cents - (p.discount_cents || 0);
+        return {
+          ...p,
+          kind: net > 0 ? 'expense' : 'income',
+          amount_cents: Math.abs(net),
+          description: net > 0 ? 'Juros da dívida' : 'Desconto por antecipação',
+          date: p.paid_on,
+          source: net > 0 ? 'interest' : 'discount',
+          fixed: false,
+        };
+      }),
   ];
 }
 export function monthly(data, month) {

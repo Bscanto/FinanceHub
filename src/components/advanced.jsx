@@ -51,7 +51,11 @@ export function Debts() {
           label="Principal amortizado"
           value={money(sum(data.debt_payments, 'principal_cents'))}
         />
-        <Stat label="Juros registrados" value={money(sum(data.debt_payments, 'interest_cents'))} />
+        <Stat
+          label="Juros registrados"
+          value={money(sum(data.debt_payments, 'interest_cents'))}
+          hint={`Descontos por antecipação: ${money(sum(data.debt_payments, 'discount_cents'))}`}
+        />
       </div>
       <Panel title="Dívidas e financiamentos">
         <RecordTable
@@ -256,14 +260,17 @@ export function Reports({ month }) {
       ...stats.entries.map((e) => [
         e.description,
         e.kind === 'income' ? 'Receita' : 'Despesa',
-        data.categories.find((c) => c.id === e.category_id)?.name || 'Juros',
+        data.categories.find((c) => c.id === e.category_id)?.name ||
+          (e.source === 'discount' ? 'Desconto' : 'Juros'),
         dateLabel(e.date),
         (e.amount_cents / 100).toFixed(2).replace('.', ','),
         e.source === 'card'
           ? 'Parcela de cartão'
           : e.source === 'interest'
             ? 'Juros'
-            : 'Lançamento',
+            : e.source === 'discount'
+              ? 'Desconto por antecipação'
+              : 'Lançamento',
       ]),
       [],
       ['Receitas', money(stats.income)],

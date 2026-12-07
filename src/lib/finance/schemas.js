@@ -134,14 +134,20 @@ export const schemas = {
       (v) => Boolean(v.transaction_id) !== Boolean(v.invoice_id),
       'Informe um lançamento ou fatura',
     ),
-  amortize: z.object({
-    debt_id: id,
-    account_id: id,
-    principal_cents: amount,
-    interest_cents: zero,
-    paid_on: date,
-    next_due_date: date,
-  }),
+  amortize: z
+    .object({
+      debt_id: id,
+      account_id: id,
+      principal_cents: amount,
+      interest_cents: zero,
+      discount_cents: zero.default(0),
+      paid_on: date,
+      next_due_date: date,
+    })
+    .refine(
+      (v) => v.discount_cents <= v.principal_cents + v.interest_cents,
+      'O desconto não pode ser maior que o valor da parcela.',
+    ),
   invest: z
     .object({
       investment_id: id,
