@@ -1,15 +1,25 @@
 'use client';
 import { useState } from 'react';
-import { Plus, Check, Repeat2, Ban, Search } from 'lucide-react';
+import { Plus, Check, Repeat2, Ban, Search, SlidersHorizontal, CheckCheck } from 'lucide-react';
 import { useFinance } from './finance-provider';
-import { Panel, Stat, DataTable, RowActions, RecordTable, PaymentHistory } from './shared';
+import {
+  Panel,
+  Stat,
+  DataTable,
+  RowActions,
+  RecordTable,
+  PaymentHistory,
+  DueBadge,
+} from './shared';
 import { Button } from './ui/button';
 import { money } from '@/lib/finance/money';
-import { dateLabel, monthOf, today } from '@/lib/finance/dates';
+import { monthOf, today } from '@/lib/finance/dates';
 import { transactionState, sum, recognizedEntries, history } from '@/lib/finance/engine';
 import { ComparisonChart } from './charts';
 export function Transactions({ kind, month }) {
-  const { data, open, destructive } = useFinance(),
+  const { data, open, destructive, runMany } = useFinance(),
+    [selected, setSelected] = useState(() => new Set()),
+    [paying, setPaying] = useState(false),
     [query, setQuery] = useState(''),
     [scope, setScope] = useState('all'),
     [status, setStatus] = useState('all'),
@@ -24,6 +34,40 @@ export function Transactions({ kind, month }) {
       (category === 'all' || t.category_id === category),
   );
   const ids = new Set(rows.map((t) => t.id));
+  const isOpen = (t) => !t.canceled && transactionState(data, t).remaining > 0;
+  const openRows = rows.filter(isOpen);
+  const chosen = openRows.filter((t) => selected.has(t.id));
+  const verb = kind === 'income' ? 'recebido' : 'pago';
+  // Full remaining amount, today, in the account set on the record.
+  async function settle(list) {
+    setPaying(true);
+    try {
+      const { failed } = await runMany(
+        list.map((t) => ({
+          action: 'pay',
+          data: {
+            transaction_id: t.id,
+            invoice_id: null,
+            account_id: t.account_id,
+            amount_cents: transactionState(data, t).remaining,
+            paid_on: today(),
+          },
+        })),
+        list.length > 1
+          ? `${list.length} lançamentos marcados como ${verb}s.`
+          : `${list[0].description} marcado como ${verb}.`,
+      );
+      if (!failed.length) setSelected(new Set());
+    } finally {
+      setPaying(false);
+    }
+  }
+  const toggle = (id) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
   const variableHistory = history(data, month, 6).map((r) => ({
     ...r,
     income: 0,
@@ -109,9 +153,46 @@ export function Transactions({ kind, month }) {
             ))}
           </select>
         </div>
+        {chosen.length > 0 && (
+          <div className="bulk-bar">
+            <span>
+              {chosen.length} selecionado{chosen.length > 1 ? 's' : ''} ·{' '}
+              {money(sum(chosen, (t) => transactionState(data, t).remaining))}
+            </span>
+            <Button size="small" variant="secondary" onClick={() => setSelected(new Set())}>
+              Limpar
+            </Button>
+            <Button size="small" disabled={paying} onClick={() => settle(chosen)}>
+              <CheckCheck size={15} />
+              {paying ? 'Registrando…' : `Marcar como ${verb}s hoje`}
+            </Button>
+          </div>
+        )}
         <DataTable
           rows={rows.sort((a, b) => b.due_date.localeCompare(a.due_date))}
           columns={[
+            {
+              key: 'select',
+              label: (
+                <input
+                  type="checkbox"
+                  aria-label="Selecionar todos os pendentes"
+                  checked={openRows.length > 0 && chosen.length === openRows.length}
+                  onChange={(e) =>
+                    setSelected(e.target.checked ? new Set(openRows.map((t) => t.id)) : new Set())
+                  }
+                />
+              ),
+              render: (r) =>
+                isOpen(r) ? (
+                  <input
+                    type="checkbox"
+                    aria-label={`Selecionar ${r.description}`}
+                    checked={selected.has(r.id)}
+                    onChange={() => toggle(r.id)}
+                  />
+                ) : null,
+            },
             {
               key: 'description',
               label: 'Descrição',
@@ -128,17 +209,7 @@ export function Transactions({ kind, month }) {
             {
               key: 'date',
               label: 'Vencimento',
-              render: (r) => (
-                <span
-                  className={
-                    !r.canceled && transactionState(data, r).remaining > 0 && r.due_date < today()
-                      ? 'red'
-                      : ''
-                  }
-                >
-                  {dateLabel(r.due_date)}
-                </span>
-              ),
+              render: (r) => <DueBadge date={r.due_date} done={!isOpen(r)} />,
             },
             { key: 'value', label: 'Valor', render: (r) => money(r.amount_cents) },
             {
@@ -167,21 +238,33 @@ export function Transactions({ kind, month }) {
                   canEdit={!transactionState(data, r).paid}
                   canDelete={!transactionState(data, r).paid}
                 >
-                  {!r.canceled && transactionState(data, r).remaining > 0 && (
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      onClick={() =>
-                        open('pay', null, {
-                          transaction_id: r.id,
-                          account_id: r.account_id,
-                          amount_cents: transactionState(data, r).remaining,
-                        })
-                      }
-                    >
-                      <Check size={15} />
-                      {kind === 'income' ? 'Receber' : 'Pagar'}
-                    </Button>
+                  {isOpen(r) && (
+                    <>
+                      <Button
+                        size="small"
+                        variant="ghost"
+                        disabled={paying}
+                        title={`Registra ${money(transactionState(data, r).remaining)} hoje`}
+                        onClick={() => settle([r])}
+                      >
+                        <Check size={15} />
+                        {kind === 'income' ? 'Receber' : 'Pagar'}
+                      </Button>
+                      <button
+                        className="icon-button"
+                        aria-label={`Outro valor ou data para ${r.description}`}
+                        title="Outro valor ou data"
+                        onClick={() =>
+                          open('pay', null, {
+                            transaction_id: r.id,
+                            account_id: r.account_id,
+                            amount_cents: transactionState(data, r).remaining,
+                          })
+                        }
+                      >
+                        <SlidersHorizontal size={15} />
+                      </button>
+                    </>
                   )}
                   {!r.canceled && !transactionState(data, r).paid && (
                     <button

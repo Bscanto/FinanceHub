@@ -2,7 +2,16 @@
 import { useState } from 'react';
 import { Plus, Download, Printer, Sprout, Landmark } from 'lucide-react';
 import { useFinance } from './finance-provider';
-import { Panel, Stat, RecordTable, RowActions, DataTable, PaymentHistory, Empty } from './shared';
+import {
+  Panel,
+  Stat,
+  RecordTable,
+  RowActions,
+  DataTable,
+  PaymentHistory,
+  Empty,
+  DueBadge,
+} from './shared';
 import { Button } from './ui/button';
 import { FlowChart, ComparisonChart } from './charts';
 import { money, cents } from '@/lib/finance/money';
@@ -61,15 +70,14 @@ export function Debts() {
         <RecordTable
           entity="debts"
           rows={data.debts}
-          fields={[
-            'name',
-            'original_cents',
-            'balance_cents',
-            'rate_bps',
-            'payment_cents',
-            'due_date',
-          ]}
+          fields={['name', 'original_cents', 'balance_cents', 'rate_bps', 'payment_cents']}
           extra={[
+            {
+              key: 'next_due',
+              label: 'Próximo vencimento',
+              render: (d) =>
+                d.balance_cents > 0 ? <DueBadge date={d.due_date} /> : <span>Quitada</span>,
+            },
             {
               key: 'pay',
               label: 'Amortizar',

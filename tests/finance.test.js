@@ -12,6 +12,10 @@ import {
   csv,
   investmentBalance,
   paidInMonth,
+  receivedInMonth,
+  overdue,
+  statement,
+  debtReminders,
 } from '../src/lib/finance/engine';
 import { schemas, validateCommand } from '../src/lib/finance/schemas';
 const fixture = () => {
@@ -407,6 +411,121 @@ describe('Financiamentos na visão geral', () => {
     expect(paid.total).toBe(355000);
     expect(paid.rows.map((r) => r.description)).toEqual(['Fatura Nubank', 'Aluguel', 'Carro']);
     expect(paid.rows[2].early).toBe(true);
+  });
+  it('marca pagamentos e recebimentos adiantados ou atrasados em relação ao mês', () => {
+    const d = financed();
+    d.transactions.push(
+      {
+        id: 'jan',
+        kind: 'expense',
+        description: 'Aluguel',
+        amount_cents: 150000,
+        due_date: '2026-11-05',
+      },
+      {
+        id: 'old',
+        kind: 'income',
+        description: 'Freela',
+        amount_cents: 30000,
+        due_date: '2026-09-20',
+      },
+    );
+    d.payments = [
+      {
+        id: 'p1',
+        transaction_id: 'jan',
+        amount_cents: 150000,
+        paid_on: '2026-10-28',
+        account_id: 'a',
+      },
+      {
+        id: 'p2',
+        transaction_id: 'salary',
+        amount_cents: 200000,
+        paid_on: '2026-10-01',
+        account_id: 'a',
+      },
+      {
+        id: 'p3',
+        transaction_id: 'old',
+        amount_cents: 30000,
+        paid_on: '2026-10-02',
+        account_id: 'a',
+      },
+    ];
+    const paid = paidInMonth(d, '2026-10');
+    expect(paid.rows[0].timing).toBe('advance');
+    expect(paid.advance).toBe(150000);
+    const received = receivedInMonth(d, '2026-10');
+    expect(received.total).toBe(230000);
+    expect(received.late).toBe(30000);
+    expect(received.rows.find((r) => r.id === 'p2')).toMatchObject({ partial: true, timing: null });
+  });
+  it('lista vencidos não pagos e o próximo vencimento das dívidas', () => {
+    const d = financed();
+    d.transactions.push({
+      id: 'luz',
+      kind: 'expense',
+      description: 'Luz',
+      amount_cents: 37000,
+      due_date: '2026-10-02',
+    });
+    d.payments = [
+      {
+        id: 'p',
+        transaction_id: 'salary',
+        amount_cents: 100000,
+        paid_on: '2026-10-01',
+        account_id: 'a',
+      },
+    ];
+    const late = overdue(d, '2026-10-15');
+    expect(late.incomeTotal).toBe(400000);
+    expect(late.expenseTotal).toBe(37000);
+    expect(overdue(d, '2026-10-01').income).toEqual([]);
+    const [car] = debtReminders(d);
+    expect(car).toMatchObject({
+      due_date: '2026-10-10',
+      amount_cents: 110000,
+      interest_cents: 10000,
+    });
+  });
+  it('extrato mostra saldo após cada movimento a partir do saldo do início do mês', () => {
+    const d = financed();
+    d.transactions[0].description = 'Salário';
+    d.payments = [
+      {
+        id: 'p1',
+        transaction_id: 'salary',
+        amount_cents: 500000,
+        paid_on: '2026-10-01',
+        account_id: 'a',
+      },
+      {
+        id: 'old',
+        transaction_id: 'salary',
+        amount_cents: 1,
+        paid_on: '2026-09-30',
+        account_id: 'a',
+      },
+    ];
+    d.transfers = [
+      {
+        id: 't',
+        source_id: 'a',
+        destination_id: 'b',
+        amount_cents: 20000,
+        transferred_on: '2026-10-03',
+      },
+    ];
+    const st = statement(d, 'a', '2026-10');
+    expect(st.opening).toBe(100001);
+    expect(st.rows.map((r) => [r.label, r.balance])).toEqual([
+      ['Salário', 600001],
+      ['Transferência para outra conta', 580001],
+    ]);
+    expect(st.closing).toBe(580001);
+    expect(statement(d, 'all', '2026-10').closing).toBe(600001);
   });
   it('não aceita desconto maior que a parcela', () => {
     const base = {

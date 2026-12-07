@@ -4,8 +4,27 @@ import { Pencil, Trash2, ArrowUpRight, Plus, Inbox, Undo2 } from 'lucide-react';
 import { Button } from './ui/button';
 import { useFinance } from './finance-provider';
 import { money } from '@/lib/finance/money';
-import { dateLabel } from '@/lib/finance/dates';
+import { dateLabel, daysBetween, today } from '@/lib/finance/dates';
 import { DEFINITIONS } from '@/lib/finance/forms';
+// Due date with a reminder: late, today or in the next days.
+export function DueBadge({ date, done = false }) {
+  if (done) return <span>{dateLabel(date)}</span>;
+  const days = daysBetween(today(), date);
+  const text =
+    days < 0
+      ? `Atrasado ${-days} dia${days < -1 ? 's' : ''}`
+      : days === 0
+        ? 'Vence hoje'
+        : days <= 5
+          ? `Vence em ${days} dia${days > 1 ? 's' : ''}`
+          : null;
+  return (
+    <span className="due">
+      {dateLabel(date)}
+      {text && <span className={`badge ${days < 0 ? 'red-badge' : 'amber-badge'}`}>{text}</span>}
+    </span>
+  );
+}
 export function Panel({ title, subtitle, action, children, className = '' }) {
   return (
     <section className={`panel ${className}`}>

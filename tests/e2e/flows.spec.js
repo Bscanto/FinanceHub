@@ -29,14 +29,17 @@ test('conta → receita → recebimento parcial → persistência → cartão �
   await expect(dialog).toBeHidden();
   await page.getByRole('link', { name: 'Receitas', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Suas receitas' })).toBeVisible();
-  await page.getByRole('button', { name: 'Receber', exact: true }).first().click();
+  await page
+    .getByRole('button', { name: 'Outro valor ou data para Salário E2E', exact: true })
+    .first()
+    .click();
   dialog = page.getByRole('dialog');
   await dialog.getByLabel('Valor (R$)', { exact: true }).fill('2.000,00');
   await dialog.getByRole('button', { name: 'Salvar registro' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText('Parcial', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('td .badge', { hasText: 'Parcial' }).first()).toBeVisible();
   await page.reload();
-  await expect(page.getByText('Parcial', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('td .badge', { hasText: 'Parcial' }).first()).toBeVisible();
   await page.getByRole('link', { name: 'Contas e carteiras', exact: true }).click();
   await expect(page.getByText('R$ 3.000,00', { exact: true }).first()).toBeVisible();
   await page.getByRole('link', { name: 'Cartões', exact: true }).click();

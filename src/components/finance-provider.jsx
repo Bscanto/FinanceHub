@@ -72,6 +72,25 @@ export function FinanceProvider({ children }) {
     await refresh();
     setToast('Dados atualizados com sucesso.');
   }
+  // Runs several commands in order, refreshes once and reports what failed.
+  async function runMany(payloads, message) {
+    const failed = [];
+    for (const payload of payloads) {
+      try {
+        await command({ id: crypto.randomUUID(), ...payload });
+      } catch (e) {
+        failed.push({ payload, error: e.message });
+      }
+    }
+    await refresh().catch((e) => setError(e.message));
+    const ok = payloads.length - failed.length;
+    setToast(
+      failed.length
+        ? `${ok} de ${payloads.length} registrados. ${failed[0].error}`
+        : message || 'Dados atualizados com sucesso.',
+    );
+    return { ok, failed };
+  }
   function open(entity, record, initial) {
     setEditor({ entity, record, initial });
   }
@@ -80,7 +99,7 @@ export function FinanceProvider({ children }) {
   }
   return (
     <Context.Provider
-      value={{ data, loading, error, refresh: initialize, open, mutate, destructive }}
+      value={{ data, loading, error, refresh: initialize, open, mutate, destructive, runMany }}
     >
       {children}
       {editor && (

@@ -51,27 +51,61 @@ export function invoiceState(data, invoice) {
 }
 export function cashEntries(data) {
   const transactions = new Map(data.transactions.map((t) => [t.id, t]));
+  const invoices = new Map(data.invoices.map((i) => [i.id, i]));
+  const cards = new Map(data.cards.map((c) => [c.id, c]));
+  const accounts = new Map(data.accounts.map((a) => [a.id, a]));
+  const debts = new Map(data.debts.map((d) => [d.id, d]));
+  const investments = new Map(data.investments.map((i) => [i.id, i]));
   return [
-    ...data.payments.map((p) => ({
-      account: p.account_id,
-      date: p.paid_on,
-      value: p.amount_cents * (transactions.get(p.transaction_id)?.kind === 'income' ? 1 : -1),
-    })),
+    ...data.payments.map((p) => {
+      const tx = transactions.get(p.transaction_id);
+      const card = p.invoice_id && cards.get(invoices.get(p.invoice_id)?.card_id);
+      return {
+        id: p.id,
+        account: p.account_id,
+        date: p.paid_on,
+        value: p.amount_cents * (tx?.kind === 'income' ? 1 : -1),
+        type: p.invoice_id ? 'invoice' : tx?.kind === 'income' ? 'income' : 'expense',
+        label: p.invoice_id
+          ? `Fatura ${card?.name || 'do cartão'}`
+          : tx?.description || 'Pagamento',
+      };
+    }),
     ...data.transfers.flatMap((t) => [
-      { account: t.source_id, date: t.transferred_on, value: -t.amount_cents },
-      { account: t.destination_id, date: t.transferred_on, value: t.amount_cents },
+      {
+        id: `${t.id}-out`,
+        account: t.source_id,
+        date: t.transferred_on,
+        value: -t.amount_cents,
+        type: 'transfer',
+        label: `Transferência para ${accounts.get(t.destination_id)?.name || 'outra conta'}`,
+      },
+      {
+        id: `${t.id}-in`,
+        account: t.destination_id,
+        date: t.transferred_on,
+        value: t.amount_cents,
+        type: 'transfer',
+        label: `Transferência de ${accounts.get(t.source_id)?.name || 'outra conta'}`,
+      },
     ]),
     ...data.debt_payments.map((p) => ({
+      id: p.id,
       account: p.account_id,
       date: p.paid_on,
       value: -debtPaymentCash(p),
+      type: 'debt',
+      label: `Pagamento ${debts.get(p.debt_id)?.name || 'de dívida'}`,
     })),
     ...data.investment_events
       .filter((e) => e.kind !== 'yield')
       .map((e) => ({
+        id: e.id,
         account: e.account_id,
         date: e.event_date,
         value: e.amount_cents * (e.kind === 'withdrawal' ? 1 : -1),
+        type: 'investment',
+        label: `${e.kind === 'withdrawal' ? 'Resgate de' : 'Aporte em'} ${investments.get(e.investment_id)?.name || 'investimento'}`,
       })),
   ];
 }
@@ -215,6 +249,12 @@ export function monthly(data, month) {
     entries,
   };
 }
+// When the payment month differs from the month the bill belongs to.
+function timing(refDate, month) {
+  if (!refDate) return null;
+  const ref = monthOf(refDate);
+  return ref > month ? 'advance' : ref < month ? 'late' : null;
+}
 // Money that left the accounts to settle bills, card invoices and financing.
 // Transfers between own accounts and investment deposits are not payments.
 export function paidInMonth(data, month) {
@@ -238,6 +278,8 @@ export function paidInMonth(data, month) {
               description: `Fatura ${card?.name || 'do cartão'}`,
               amount_cents: p.amount_cents,
               discount_cents: 0,
+              ref_date: invoice?.due_date,
+              timing: timing(invoice?.due_date, month),
               early: false,
             },
           ];
@@ -252,6 +294,8 @@ export function paidInMonth(data, month) {
             description: tx.description,
             amount_cents: p.amount_cents,
             discount_cents: 0,
+            ref_date: tx.due_date,
+            timing: timing(tx.due_date, month),
             early: false,
           },
         ];
@@ -265,6 +309,8 @@ export function paidInMonth(data, month) {
         description: debtById.get(p.debt_id)?.name || 'Financiamento',
         amount_cents: debtPaymentCash(p),
         discount_cents: p.discount_cents || 0,
+        ref_date: p.previous_due_date,
+        timing: timing(p.previous_due_date, month),
         early: p.paid_on < p.previous_due_date,
       })),
   ].sort((a, b) => b.date.localeCompare(a.date));
@@ -275,6 +321,106 @@ export function paidInMonth(data, month) {
     invoices: byType('invoice'),
     financing: byType('financing'),
     discount: sum(rows, 'discount_cents'),
+    advance: sum(rows.filter((r) => r.timing === 'advance')),
+    rows,
+  };
+}
+// Income actually received in the month, flagging receipts that belong to other months.
+export function receivedInMonth(data, month) {
+  const txById = new Map(data.transactions.map((t) => [t.id, t]));
+  const rows = data.payments
+    .filter((p) => monthOf(p.paid_on) === month && txById.get(p.transaction_id)?.kind === 'income')
+    .map((p) => {
+      const tx = txById.get(p.transaction_id);
+      return {
+        id: p.id,
+        type: 'income',
+        date: p.paid_on,
+        description: tx.description,
+        category_id: tx.category_id,
+        amount_cents: p.amount_cents,
+        partial: p.amount_cents < tx.amount_cents,
+        ref_date: tx.due_date,
+        timing: timing(tx.due_date, month),
+      };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return {
+    total: sum(rows),
+    advance: sum(rows.filter((r) => r.timing === 'advance')),
+    late: sum(rows.filter((r) => r.timing === 'late')),
+    rows,
+  };
+}
+// Open transactions whose due date has passed without full payment or receipt.
+export function overdue(data, asOf = today()) {
+  const rows = data.transactions
+    .filter((t) => !t.canceled && t.due_date < asOf)
+    .map((t) => ({ ...t, remaining: transactionState(data, t).remaining }))
+    .filter((t) => t.remaining > 0)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date));
+  const income = rows.filter((t) => t.kind === 'income'),
+    expense = rows.filter((t) => t.kind === 'expense');
+  return {
+    income,
+    expense,
+    incomeTotal: sum(income, 'remaining'),
+    expenseTotal: sum(expense, 'remaining'),
+  };
+}
+// Next installment of each active debt, with the amount expected on its due date.
+export function debtReminders(data) {
+  return data.debts
+    .filter((d) => d.balance_cents > 0 && d.due_date)
+    .map((d) => {
+      const next = debtSchedule(d).rows[0];
+      return {
+        id: d.id,
+        type: 'debt',
+        description: d.name,
+        due_date: d.due_date,
+        amount_cents: next?.payment ?? d.payment_cents,
+        principal_cents: next?.principal ?? Math.min(d.balance_cents, d.payment_cents),
+        interest_cents: next?.interest ?? 0,
+        debt: d,
+      };
+    })
+    .sort((a, b) => a.due_date.localeCompare(b.due_date));
+}
+// Cash statement with the balance after each movement, oldest first.
+export function statement(data, accountId, month) {
+  const accounts = data.accounts.filter((a) => accountId === 'all' || a.id === accountId);
+  const ids = new Set(accounts.map((a) => a.id));
+  const dayBefore = addDays(month + '-01', -1);
+  const opening = sum(accounts, (a) => accountBalance(data, a, dayBefore));
+  const openedInMonth = accounts
+    .filter((a) => monthOf(a.opened_on) === month)
+    .map((a) => ({
+      id: `${a.id}-opening`,
+      account: a.id,
+      date: a.opened_on,
+      value: a.opening_cents,
+      type: 'opening',
+      label: `Saldo inicial · ${a.name}`,
+    }));
+  let balance = opening;
+  const rows = [
+    ...openedInMonth,
+    ...cashEntries(data).filter((e) => ids.has(e.account) && monthOf(e.date) === month),
+  ]
+    .sort((a, b) => a.date.localeCompare(b.date) || b.value - a.value)
+    .map((e) => ({ ...e, balance: (balance += e.value) }));
+  return {
+    opening,
+    closing: balance,
+    inflow: sum(
+      rows.filter((r) => r.value > 0 && r.type !== 'opening'),
+      'value',
+    ),
+    outflow: -sum(
+      rows.filter((r) => r.value < 0),
+      'value',
+    ),
     rows,
   };
 }

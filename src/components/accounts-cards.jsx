@@ -12,6 +12,7 @@ import {
   Progress,
 } from './shared';
 import { Button } from './ui/button';
+import { AccountStatement, StatementImport } from './statement';
 import { accountBalance, cashEntries, sum, invoiceState } from '@/lib/finance/engine';
 import { money } from '@/lib/finance/money';
 import { dateLabel, monthOf, today } from '@/lib/finance/dates';
@@ -95,28 +96,12 @@ export function Accounts({ month }) {
           rows={data.transfers.filter((t) => monthOf(t.transferred_on) === month)}
         />
       </Panel>
-      <Panel title="Extrato de caixa do mês">
-        <DataTable
-          rows={entries
-            .filter((e) => monthOf(e.date) === month)
-            .sort((a, b) => b.date.localeCompare(a.date))}
-          columns={[
-            { key: 'date', label: 'Data', render: (e) => dateLabel(e.date) },
-            {
-              key: 'account',
-              label: 'Conta',
-              render: (e) => data.accounts.find((a) => a.id === e.account)?.name,
-            },
-            {
-              key: 'value',
-              label: 'Movimentação',
-              render: (e) => (
-                <strong className={e.value > 0 ? 'green' : 'red'}>{money(e.value)}</strong>
-              ),
-            },
-          ]}
-        />
-      </Panel>
+      {data.accounts.length > 0 && (
+        <>
+          <AccountStatement month={month} />
+          <StatementImport />
+        </>
+      )}
     </>
   );
 }
