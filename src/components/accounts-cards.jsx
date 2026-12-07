@@ -117,6 +117,28 @@ export function Cards({ month }) {
     )
     .sort((a, b) => a.due_date.localeCompare(b.due_date));
   const invoiceIds = new Set(invoices.map((i) => i.id));
+  const purchaseById = new Map(data.purchases.map((p) => [p.id, p]));
+  const dueOf = (i) => data.invoices.find((f) => f.id === i.invoice_id)?.due_date || '';
+  const parcelada = (p) =>
+    p?.count > 1 && !p.canceled && (selected === 'all' || p.card_id === selected);
+  const inInvoices = data.installments
+    .map((i) => ({ ...i, purchase: purchaseById.get(i.purchase_id), due_date: dueOf(i) }))
+    .filter((i) => invoiceIds.has(i.invoice_id) && parcelada(i.purchase));
+  const shown = new Set(inInvoices.map((i) => i.purchase_id));
+  // Bought this month but first charged on a later invoice (after the card's closing day).
+  const boughtThisMonth = data.purchases
+    .filter((p) => parcelada(p) && monthOf(p.purchased_on) === month && !shown.has(p.id))
+    .flatMap((p) => {
+      const first = data.installments
+        .filter((i) => i.purchase_id === p.id)
+        .sort((a, b) => a.number - b.number)[0];
+      return first ? [{ ...first, purchase: p, due_date: dueOf(first), nextInvoice: true }] : [];
+    });
+  const installmentRows = [...inInvoices, ...boughtThisMonth].sort(
+    (a, b) =>
+      a.due_date.localeCompare(b.due_date) ||
+      a.purchase.description.localeCompare(b.purchase.description),
+  );
   return (
     <>
       <div className="section-toolbar">
@@ -249,109 +271,84 @@ export function Cards({ month }) {
         />
       </Panel>
       <Panel
-        title="Compras e parcelamentos"
-        subtitle={`${allMonths ? 'Todas as compras' : `Compras feitas em ${monthLabel(month)}`} · edite, cancele ou exclua. Exclusão e cancelamento exigem estorno prévio de pagamentos.`}
+        title="Compras"
+        subtitle={`${allMonths ? 'Todas as compras à vista' : `Compras à vista feitas em ${monthLabel(month)}`} · as parceladas ficam no detalhamento abaixo. Exclusão e cancelamento exigem estorno prévio de pagamentos.`}
       >
         <DataTable
           rows={data.purchases
             .filter(
               (p) =>
+                p.count === 1 &&
                 (selected === 'all' || p.card_id === selected) &&
                 (allMonths || monthOf(p.purchased_on) === month),
             )
             .toReversed()}
           empty={
             <Empty
-              title="Nenhuma compra neste mês"
-              description="As parcelas de compras de meses anteriores aparecem no detalhamento abaixo."
+              title="Nenhuma compra à vista neste mês"
+              description="Compras parceladas aparecem no detalhamento de parcelas abaixo."
             />
           }
           columns={[
             { key: 'description', label: 'Compra' },
             { key: 'date', label: 'Data', render: (p) => dateLabel(p.purchased_on) },
-            { key: 'value', label: 'Total', render: (p) => money(p.amount_cents) },
-            { key: 'count', label: 'Parcelas' },
+            { key: 'value', label: 'Valor', render: (p) => money(p.amount_cents) },
             {
               key: 'status',
               label: 'Situação',
               render: (p) => (p.canceled ? 'Cancelada' : 'Ativa'),
             },
-            {
-              key: 'action',
-              label: 'Ações',
-              render: (p) => (
-                <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                  {!p.canceled && (
-                    <Button
-                      variant="ghost"
-                      size="small"
-                      title="Editar compra"
-                      onClick={() => open('update_purchase', p)}
-                    >
-                      <Pencil size={14} />
-                      Editar
-                    </Button>
-                  )}
-                  {!p.canceled && (
-                    <Button
-                      variant="ghost"
-                      size="small"
-                      title="Cancelar compra"
-                      onClick={() =>
-                        destructive(
-                          'cancel',
-                          'purchases',
-                          p.id,
-                          'A compra será cancelada. Faturas já pagas exigem estorno prévio dos pagamentos.',
-                        )
-                      }
-                    >
-                      <Ban size={14} />
-                      Cancelar
-                    </Button>
-                  )}
-                  <Button
-                    variant="ghost"
-                    size="small"
-                    title="Excluir compra permanentemente"
-                    onClick={() =>
-                      destructive(
-                        'delete_purchase',
-                        'purchases',
-                        p.id,
-                        `Excluir permanentemente "${p.description}"? As parcelas serão removidas. Faturas com pagamentos exigem estorno prévio.`,
-                      )
-                    }
-                  >
-                    <Trash2 size={14} />
-                    Excluir
-                  </Button>
-                </div>
-              ),
-            },
+            { key: 'action', label: 'Ações', render: (p) => <PurchaseActions p={p} /> },
           ]}
         />
       </Panel>
-      <Panel title="Detalhamento de parcelas" subtitle="Parcelas das faturas filtradas">
+      <Panel
+        title="Detalhamento de parcelas"
+        subtitle="Compras parceladas (2x ou mais) com parcela nas faturas filtradas ou feitas no mês"
+      >
         <DataTable
-          rows={data.installments.filter(
-            (i) =>
-              invoiceIds.has(i.invoice_id) &&
-              !data.purchases.find((p) => p.id === i.purchase_id)?.canceled,
-          )}
+          rows={installmentRows}
+          empty={
+            <Empty
+              title="Nenhuma parcela nestas faturas"
+              description="Compras parceladas no cartão aparecerão aqui, uma linha por parcela."
+            />
+          }
           columns={[
             {
               key: 'purchase',
               label: 'Compra',
-              render: (i) => data.purchases.find((p) => p.id === i.purchase_id)?.description,
+              render: (i) => (
+                <div>
+                  <strong>{i.purchase.description}</strong>
+                  <small className="table-detail">
+                    Comprada em {dateLabel(i.purchase.purchased_on)} · total{' '}
+                    {money(i.purchase.amount_cents)}
+                  </small>
+                  {i.nextInvoice && (
+                    <span className="badge amber-badge">
+                      Comprada neste mês · 1ª parcela na fatura de {dateLabel(i.due_date)}
+                    </span>
+                  )}
+                </div>
+              ),
             },
-            { key: 'number', label: 'Parcela' },
+            {
+              key: 'number',
+              label: 'Parcela',
+              render: (i) => `${i.number}/${i.purchase.count}`,
+            },
             {
               key: 'date',
               label: 'Vencimento',
-              render: (i) => dateLabel(data.invoices.find((f) => f.id === i.invoice_id)?.due_date),
+              render: (i) => dateLabel(i.due_date),
             },
             { key: 'amount', label: 'Valor', render: (i) => money(i.amount_cents) },
+            {
+              key: 'action',
+              label: 'Ações',
+              render: (i) => <PurchaseActions p={i.purchase} />,
+            },
           ]}
         />
       </Panel>
@@ -359,5 +356,58 @@ export function Cards({ month }) {
         <PaymentHistory rows={data.payments.filter((p) => invoiceIds.has(p.invoice_id))} />
       </Panel>
     </>
+  );
+}
+// Edit, cancel and delete for a card purchase (single or in installments).
+function PurchaseActions({ p }) {
+  const { open, destructive } = useFinance();
+  return (
+    <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+      {!p.canceled && (
+        <Button
+          variant="ghost"
+          size="small"
+          title="Editar compra"
+          onClick={() => open('update_purchase', p)}
+        >
+          <Pencil size={14} />
+          Editar
+        </Button>
+      )}
+      {!p.canceled && (
+        <Button
+          variant="ghost"
+          size="small"
+          title="Cancelar compra"
+          onClick={() =>
+            destructive(
+              'cancel',
+              'purchases',
+              p.id,
+              'A compra será cancelada. Faturas já pagas exigem estorno prévio dos pagamentos.',
+            )
+          }
+        >
+          <Ban size={14} />
+          Cancelar
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        size="small"
+        title="Excluir compra permanentemente"
+        onClick={() =>
+          destructive(
+            'delete_purchase',
+            'purchases',
+            p.id,
+            `Excluir permanentemente "${p.description}"? As parcelas serão removidas. Faturas com pagamentos exigem estorno prévio.`,
+          )
+        }
+      >
+        <Trash2 size={14} />
+        Excluir
+      </Button>
+    </div>
   );
 }

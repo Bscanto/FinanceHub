@@ -2596,3 +2596,6 @@ td strong.red,
     grid-column: 1;
   }
 }
+td .table-detail + .badge {
+  margin-top: 6px;
+}
