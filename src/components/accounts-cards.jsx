@@ -15,7 +15,7 @@ import { Button } from './ui/button';
 import { AccountStatement, StatementImport } from './statement';
 import { accountBalance, cashEntries, sum, invoiceState } from '@/lib/finance/engine';
 import { money } from '@/lib/finance/money';
-import { dateLabel, monthOf, today } from '@/lib/finance/dates';
+import { dateLabel, monthOf, monthLabel, today } from '@/lib/finance/dates';
 export function Accounts({ month }) {
   const { data, open } = useFinance(),
     entries = cashEntries(data);
@@ -250,12 +250,22 @@ export function Cards({ month }) {
       </Panel>
       <Panel
         title="Compras e parcelamentos"
-        subtitle="Edite, cancele ou exclua uma compra. Exclusão e cancelamento exigem estorno prévio de pagamentos."
+        subtitle={`${allMonths ? 'Todas as compras' : `Compras feitas em ${monthLabel(month)}`} · edite, cancele ou exclua. Exclusão e cancelamento exigem estorno prévio de pagamentos.`}
       >
         <DataTable
           rows={data.purchases
-            .filter((p) => selected === 'all' || p.card_id === selected)
+            .filter(
+              (p) =>
+                (selected === 'all' || p.card_id === selected) &&
+                (allMonths || monthOf(p.purchased_on) === month),
+            )
             .toReversed()}
+          empty={
+            <Empty
+              title="Nenhuma compra neste mês"
+              description="As parcelas de compras de meses anteriores aparecem no detalhamento abaixo."
+            />
+          }
           columns={[
             { key: 'description', label: 'Compra' },
             { key: 'date', label: 'Data', render: (p) => dateLabel(p.purchased_on) },
