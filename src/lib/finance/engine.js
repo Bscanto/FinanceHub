@@ -215,6 +215,69 @@ export function monthly(data, month) {
     entries,
   };
 }
+// Money that left the accounts to settle bills, card invoices and financing.
+// Transfers between own accounts and investment deposits are not payments.
+export function paidInMonth(data, month) {
+  const txById = new Map(data.transactions.map((t) => [t.id, t]));
+  const invoiceById = new Map(data.invoices.map((i) => [i.id, i]));
+  const cardById = new Map(data.cards.map((c) => [c.id, c]));
+  const debtById = new Map(data.debts.map((d) => [d.id, d]));
+  const inMonth = (date) => monthOf(date) === month;
+  const rows = [
+    ...data.payments
+      .filter((p) => inMonth(p.paid_on))
+      .flatMap((p) => {
+        if (p.invoice_id) {
+          const invoice = invoiceById.get(p.invoice_id);
+          const card = invoice && cardById.get(invoice.card_id);
+          return [
+            {
+              id: p.id,
+              type: 'invoice',
+              date: p.paid_on,
+              description: `Fatura ${card?.name || 'do cartão'}`,
+              amount_cents: p.amount_cents,
+              discount_cents: 0,
+              early: false,
+            },
+          ];
+        }
+        const tx = txById.get(p.transaction_id);
+        if (tx?.kind !== 'expense') return [];
+        return [
+          {
+            id: p.id,
+            type: 'bill',
+            date: p.paid_on,
+            description: tx.description,
+            amount_cents: p.amount_cents,
+            discount_cents: 0,
+            early: false,
+          },
+        ];
+      }),
+    ...data.debt_payments
+      .filter((p) => inMonth(p.paid_on))
+      .map((p) => ({
+        id: p.id,
+        type: 'financing',
+        date: p.paid_on,
+        description: debtById.get(p.debt_id)?.name || 'Financiamento',
+        amount_cents: debtPaymentCash(p),
+        discount_cents: p.discount_cents || 0,
+        early: p.paid_on < p.previous_due_date,
+      })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+  const byType = (type) => sum(rows.filter((r) => r.type === type));
+  return {
+    total: sum(rows),
+    bills: byType('bill'),
+    invoices: byType('invoice'),
+    financing: byType('financing'),
+    discount: sum(rows, 'discount_cents'),
+    rows,
+  };
+}
 export function categoryTotals(data, month) {
   const entries = monthly(data, month).entries.filter((t) => t.kind === 'expense');
   return data.categories

@@ -11,6 +11,7 @@ import {
   debtSchedule,
   csv,
   investmentBalance,
+  paidInMonth,
 } from '../src/lib/finance/engine';
 import { schemas, validateCommand } from '../src/lib/finance/schemas';
 const fixture = () => {
@@ -338,6 +339,75 @@ describe('Financiamentos na visão geral', () => {
     expect(gain.entries.find((e) => e.source === 'discount').amount_cents).toBe(5000);
     expect(accountBalance(d, d.accounts[0], '2026-10-31')).toBe(100000 - 95000);
   });
+  it('pago no mês soma contas, faturas e financiamentos, sem transferências ou aportes', () => {
+    const d = financed();
+    d.debts[0].name = 'Carro';
+    d.transactions.push({
+      id: 'rent',
+      kind: 'expense',
+      description: 'Aluguel',
+      amount_cents: 150000,
+    });
+    d.cards = [{ id: 'c', name: 'Nubank' }];
+    d.invoices = [{ id: 'i', card_id: 'c', due_date: '2026-10-15' }];
+    d.payments = [
+      {
+        id: 'p1',
+        transaction_id: 'rent',
+        amount_cents: 150000,
+        paid_on: '2026-10-05',
+        account_id: 'a',
+      },
+      {
+        id: 'p2',
+        transaction_id: 'salary',
+        amount_cents: 500000,
+        paid_on: '2026-10-01',
+        account_id: 'a',
+      },
+      { id: 'p3', invoice_id: 'i', amount_cents: 120000, paid_on: '2026-10-15', account_id: 'a' },
+      {
+        id: 'p4',
+        transaction_id: 'rent',
+        amount_cents: 1000,
+        paid_on: '2026-11-01',
+        account_id: 'a',
+      },
+    ];
+    d.transfers = [
+      { source_id: 'a', destination_id: 'b', amount_cents: 99999, transferred_on: '2026-10-03' },
+    ];
+    d.investments = [{ id: 'inv' }];
+    d.investment_events = [
+      {
+        investment_id: 'inv',
+        account_id: 'a',
+        kind: 'deposit',
+        amount_cents: 88888,
+        event_date: '2026-10-04',
+      },
+    ];
+    d.debt_payments = [
+      {
+        id: 'dp',
+        debt_id: 'car',
+        principal_cents: 87827,
+        interest_cents: 0,
+        discount_cents: 2827,
+        paid_on: '2026-10-03',
+        previous_due_date: '2026-10-10',
+        account_id: 'a',
+      },
+    ];
+    const paid = paidInMonth(d, '2026-10');
+    expect(paid.bills).toBe(150000);
+    expect(paid.invoices).toBe(120000);
+    expect(paid.financing).toBe(85000);
+    expect(paid.discount).toBe(2827);
+    expect(paid.total).toBe(355000);
+    expect(paid.rows.map((r) => r.description)).toEqual(['Fatura Nubank', 'Aluguel', 'Carro']);
+    expect(paid.rows[2].early).toBe(true);
+  });
   it('não aceita desconto maior que a parcela', () => {
     const base = {
       debt_id: crypto.randomUUID(),
@@ -350,6 +420,10 @@ describe('Financiamentos na visão geral', () => {
     expect(schemas.amortize.safeParse({ ...base, discount_cents: 1100 }).success).toBe(true);
     expect(schemas.amortize.safeParse({ ...base, discount_cents: 1101 }).success).toBe(false);
     expect(schemas.amortize.parse(base).discount_cents).toBe(0);
+    expect(
+      schemas.amortize.safeParse({ ...base, interest_cents: 0, discount_cents: 0 }).success,
+    ).toBe(true);
+    expect(schemas.amortize.safeParse({ ...base, interest_cents: -1 }).success).toBe(false);
   });
   it('limita a última parcela ao saldo com juros e exclui dívidas quitadas', () => {
     const d = financed();

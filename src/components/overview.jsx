@@ -9,6 +9,9 @@ import {
   Sparkles,
   Plus,
   Target,
+  Receipt,
+  CreditCard,
+  Landmark,
 } from 'lucide-react';
 import { useFinance } from './finance-provider';
 import { Panel, Stat, Empty, Progress, DataTable } from './shared';
@@ -25,12 +28,14 @@ import {
   project,
   monthlyGoal,
   invoiceState,
+  paidInMonth,
 } from '@/lib/finance/engine';
 import { money } from '@/lib/finance/money';
 import { dateLabel, today } from '@/lib/finance/dates';
 export function Overview({ month }) {
   const { data, open } = useFinance(),
     stats = monthly(data, month),
+    paid = paidInMonth(data, month),
     hasData = data.transactions.length + data.purchases.length > 0,
     analysis = insights(data, month).slice(0, 3);
   const upcoming = data.transactions
@@ -83,7 +88,7 @@ export function Overview({ month }) {
         <Stat
           label="Despesas do mês"
           value={money(stats.expense)}
-          hint="Por competência · inclui parcelas"
+          hint={`${money(paid.total)} efetivamente pagos`}
           icon={ArrowUpRight}
         />
         <Stat
@@ -226,45 +231,101 @@ export function Overview({ month }) {
           />
         </Panel>
         <Panel
-          title="Planos que ganham vida"
-          subtitle="Um pouco hoje, mais perto amanhã"
-          action={
-            <Link className="text-link" href="/goals">
-              Ver metas <ArrowRight size={14} />
-            </Link>
-          }
+          title="Pago neste mês"
+          subtitle="O que já saiu das suas contas"
+          action={<strong className="paid-total">{money(paid.total)}</strong>}
         >
-          {data.goals.length ? (
-            <div className="goal-list">
-              {data.goals.slice(0, 3).map((g) => (
-                <div key={g.id}>
-                  <div className="between">
-                    <span>
-                      <Target size={17} />
-                      {g.name}
-                    </span>
-                    <strong>{Math.round((g.saved_cents / g.target_cents) * 100)}%</strong>
-                  </div>
-                  <Progress value={(g.saved_cents / g.target_cents) * 100} />
-                  <div className="between muted">
-                    <small>
-                      {money(g.saved_cents)} de {money(g.target_cents)}
-                    </small>
-                    <small>{money(monthlyGoal(g))}/mês</small>
-                  </div>
-                </div>
-              ))}
+          <div className="paid-breakdown">
+            <div>
+              <span>
+                <Receipt size={14} /> Contas
+              </span>
+              <strong>{money(paid.bills)}</strong>
             </div>
+            <div>
+              <span>
+                <CreditCard size={14} /> Faturas
+              </span>
+              <strong>{money(paid.invoices)}</strong>
+            </div>
+            <div>
+              <span>
+                <Landmark size={14} /> Financiamentos
+              </span>
+              <strong>{money(paid.financing)}</strong>
+              {paid.discount > 0 && (
+                <small className="green">economizou {money(paid.discount)}</small>
+              )}
+            </div>
+          </div>
+          {paid.rows.length ? (
+            <ul className="paid-list">
+              {paid.rows.slice(0, 6).map((r) => (
+                <li key={`${r.type}-${r.id}`}>
+                  <span>
+                    {r.description}
+                    <small>
+                      {dateLabel(r.date)}
+                      {r.early ? ' · antecipado' : ''}
+                      {r.discount_cents > 0 ? ` · desconto ${money(r.discount_cents)}` : ''}
+                    </small>
+                  </span>
+                  <strong>{money(r.amount_cents)}</strong>
+                </li>
+              ))}
+              {paid.rows.length > 6 && (
+                <li className="muted">
+                  <small>
+                    + {paid.rows.length - 6} pagamento{paid.rows.length - 6 > 1 ? 's' : ''} neste
+                    mês
+                  </small>
+                </li>
+              )}
+            </ul>
           ) : (
-            <Empty
-              title="O que você quer conquistar?"
-              description="Defina uma meta e descubra quanto reservar por mês."
-              onAdd={() => open('goals')}
-              label="Criar primeira meta"
-            />
+            <p className="paid-empty">Nenhum pagamento registrado neste mês.</p>
           )}
         </Panel>
       </div>
+      <Panel
+        title="Planos que ganham vida"
+        subtitle="Um pouco hoje, mais perto amanhã"
+        action={
+          <Link className="text-link" href="/goals">
+            Ver metas <ArrowRight size={14} />
+          </Link>
+        }
+      >
+        {data.goals.length ? (
+          <div className="goal-list wide">
+            {data.goals.slice(0, 3).map((g) => (
+              <div key={g.id}>
+                <div className="between">
+                  <span>
+                    <Target size={17} />
+                    {g.name}
+                  </span>
+                  <strong>{Math.round((g.saved_cents / g.target_cents) * 100)}%</strong>
+                </div>
+                <Progress value={(g.saved_cents / g.target_cents) * 100} />
+                <div className="between muted">
+                  <small>
+                    {money(g.saved_cents)} de {money(g.target_cents)}
+                  </small>
+                  <small>{money(monthlyGoal(g))}/mês</small>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Empty
+            title="O que você quer conquistar?"
+            description="Defina uma meta e descubra quanto reservar por mês."
+            onAdd={() => open('goals')}
+            label="Criar primeira meta"
+          />
+        )}
+      </Panel>
       <Panel
         title={
           <>

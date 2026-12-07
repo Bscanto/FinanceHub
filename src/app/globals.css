@@ -2312,3 +2312,81 @@ td .table-detail {
     break-inside: avoid;
   }
 }
+.paid-total {
+  font-size: 18px;
+  white-space: nowrap;
+}
+.paid-breakdown {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0 23px 12px;
+}
+.paid-breakdown > div {
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 10px;
+  min-width: 0;
+}
+.paid-breakdown span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.paid-breakdown strong {
+  display: block;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.paid-breakdown small {
+  display: block;
+  font-size: 9px;
+  margin-top: 4px;
+}
+.paid-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 23px 16px;
+}
+.paid-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.paid-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+  margin-top: 4px;
+}
+.paid-list strong {
+  white-space: nowrap;
+}
+.paid-empty {
+  padding: 12px 23px 20px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.goal-list.wide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 32px;
+}
+@media (max-width: 1000px) {
+  .goal-list.wide {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 420px) {
+  .paid-breakdown {
+    grid-template-columns: 1fr;
+  }
+}
